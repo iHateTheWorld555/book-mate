@@ -1,0 +1,31 @@
+server:
+  host: "0.0.0.0"
+  port: 8787
+
+ai:
+  base_url: "https://m9cqke9b8dddcq9mkgdqmjp95emo8ghj.openapi-qb.sii.edu.cn/v1"
+  api_key: "X4v8TWV5zOnjDsKQVDSyaOWkFgVIAYX6Ycq5eCwfzb4="
+  model: "glm-5.1"
+  context_window: 202752
+  max_output_tokens: 8192
+  temperature: 0.7
+
+memory:
+  mode: "pro"
+  llm_base_url: "https://m9cqke9b8dddcq9mkgdqmjp95emo8ghj.openapi-qb.sii.edu.cn/v1"
+  llm_api_key: "X4v8TWV5zOnjDsKQVDSyaOWkFgVIAYX6Ycq5eCwfzb4="
+  llm_model: "glm-5.1"
+  embedder_base_url: "https://faro-embedding.openapi-qb-nat.sii.edu.cn/v1"
+  embedder_api_key: "y10cchZGcFBAc8bVN0a4iGGFDXuFMKX/FkfCqGAqWD0="
+  embedder_model: "qwen3-embedding-0.6b"
+  embedder_dims: 1024
+
+book:
+  chunk_size: 2000
+  books_dir: "books"
+
+compaction:
+  auto_compact_buffer: 33000
+  keep_recent_tool_results: 5
+  keep_recent_turns: 20
+  time_gap_minutes: 60
