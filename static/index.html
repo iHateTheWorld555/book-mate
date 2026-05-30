@@ -4,7 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BookMate</title>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script>
+    // Minimal Markdown renderer (no CDN dependency)
+    function renderMd(text){if(!text)return'';let html=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    // Headings
+    html=html.replace(/^(#{1,4})\s+(.+)$/gm,(_,h,t)=>`<h${h.length}>${t}</h${h.length}>`);
+    // Bold & italic
+    html=html.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
+    html=html.replace(/\*(.+?)\*/g,'<em>$1</em>');
+    // Block quotes
+    html=html.replace(/^&gt;\s?(.+)$/gm,'<blockquote>$1</blockquote>');
+    // Paragraphs: double newline → paragraph break
+    html=html.replace(/\n\n+/g,'</p><p>');
+    html=html.replace(/\n/g,'<br>');
+    return '<p>'+html+'</p>';}
+  </script>
   <style>
     :root{--bg-primary:#faf9f5;--bg-secondary:#f5f4ed;--fg-primary:#1a1918;--fg-secondary:#87867f;--border-primary:#e8e6dc;--accent:#d97757;--radius:8px}
     body{margin:0;background:var(--bg-primary);color:var(--fg-primary);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -67,13 +81,13 @@
     function goShelf(){location.hash="#shelf"}
     function goReader(book){location.hash=`#reader?book=${encodeURIComponent(book)}`}
     async function renderShelf(){
-      const books=await api("/api/books");
+      const books=await api("api/books");
       const grid=document.getElementById("book-grid");grid.innerHTML="";
       books.forEach(b=>{const el=document.createElement("div");el.className="card";el.innerHTML=`<h4>${b.name}</h4><p>进度 ${(b.progress*100).toFixed(1)}%</p>`;el.onclick=()=>goReader(b.name);grid.appendChild(el);});
     }
     async function loadReader(book){
       state.book=book;
-      const data=await api(`/api/books/${encodeURIComponent(book)}/chapters`);
+      const data=await api(`api/books/${encodeURIComponent(book)}/chapters`);
       state.chapters=data.chapters||[];
       const tree=document.getElementById("chapter-tree");tree.innerHTML="";
       state.chapters.forEach(ch=>{const b=document.createElement("button");b.textContent=`${" ".repeat(Math.max(0,ch.level-1)*2)}${ch.title}`;b.onclick=()=>openChapter(ch.index);tree.appendChild(b);});
@@ -81,13 +95,13 @@
     }
     async function openChapter(i){
       state.chapter=i;
-      const data=await api(`/api/books/${encodeURIComponent(state.book)}/chapters/${i}`);
+      const data=await api(`api/books/${encodeURIComponent(state.book)}/chapters/${i}`);
       const c=document.getElementById("book-content");
-      c.innerHTML=marked.parse(data.markdown||"");
-      await fetch(`/api/books/${encodeURIComponent(state.book)}/progress?chapter_index=${i}&chunk_index=0`,{method:"POST"});
-      const note=await api(`/api/books/${encodeURIComponent(state.book)}/notes/${i}`);
+      c.innerHTML=renderMd(data.markdown||"");
+      await fetch(`api/books/${encodeURIComponent(state.book)}/progress?chapter_index=${i}&chunk_index=0`,{method:"POST"});
+      const note=await api(`api/books/${encodeURIComponent(state.book)}/notes/${i}`);
       document.getElementById("chapter-note").value=note.content||"";
-      const hs=await api(`/api/books/${encodeURIComponent(state.book)}/highlights`);
+      const hs=await api(`api/books/${encodeURIComponent(state.book)}/highlights`);
       document.getElementById("highlight-list").innerHTML=hs.filter(x=>x.chapter_index===i).map(x=>`<div class="card"><small>${x.text.slice(0,60)}</small><br><small>${x.note||""}</small></div>`).join("");
     }
     async function sendChat(){
@@ -95,7 +109,7 @@
       const log=document.getElementById("chat-log");
       const user=document.createElement("div");user.className="msg";user.textContent=(state.quote?`[引用] ${state.quote}\n`:"")+text;log.appendChild(user);
       input.value="";const a=document.createElement("div");a.className="msg assistant";a.textContent="";log.appendChild(a);
-      const r=await fetch(`/api/books/${encodeURIComponent(state.book)}/chat`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({book_name:state.book,message:text,quote:state.quote,quote_chapter:String(state.chapter)})});
+      const r=await fetch(`api/books/${encodeURIComponent(state.book)}/chat`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({book_name:state.book,message:text,quote:state.quote,quote_chapter:String(state.chapter)})});
       state.quote="";
       const reader=r.body.getReader();const dec=new TextDecoder();
       while(true){const {value,done}=await reader.read();if(done)break;const chunk=dec.decode(value);chunk.split("\n\n").forEach(x=>{if(!x.startsWith("data: "))return;const d=JSON.parse(x.slice(6));if(d.type==="content")a.textContent+=d.content;if(d.type==="context_usage")document.getElementById("ctx-bar").style.width=`${(d.ratio*100).toFixed(1)}%`;if(d.type==="tool_status")document.getElementById("tool-status").textContent=`调用 ${d.tool}...`;});}
@@ -109,8 +123,8 @@
     }
     document.getElementById("back-btn").onclick=goShelf;
     document.getElementById("send-btn").onclick=sendChat;
-    document.getElementById("save-note-btn").onclick=async()=>{await fetch(`/api/books/${encodeURIComponent(state.book)}/notes/${state.chapter}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({book_name:state.book,chapter_index:state.chapter,content:document.getElementById("chapter-note").value,updated_at:new Date().toISOString()})});};
-    document.getElementById("add-highlight-btn").onclick=async()=>{const t=state.quote||getSelection().toString().trim();if(!t)return;const note=prompt("批注（可选）","")||"";await fetch(`/api/books/${encodeURIComponent(state.book)}/highlights`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:crypto.randomUUID(),book_name:state.book,chapter_index:state.chapter,text:t,start_offset:0,end_offset:t.length,color:"#ebc9b7",note,created_at:new Date().toISOString()})});openChapter(state.chapter);};
+    document.getElementById("save-note-btn").onclick=async()=>{await fetch(`api/books/${encodeURIComponent(state.book)}/notes/${state.chapter}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({book_name:state.book,chapter_index:state.chapter,content:document.getElementById("chapter-note").value,updated_at:new Date().toISOString()})});};
+    document.getElementById("add-highlight-btn").onclick=async()=>{const t=state.quote||getSelection().toString().trim();if(!t)return;const note=prompt("批注（可选）","")||"";await fetch(`api/books/${encodeURIComponent(state.book)}/highlights`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:crypto.randomUUID(),book_name:state.book,chapter_index:state.chapter,text:t,start_offset:0,end_offset:t.length,color:"#ebc9b7",note,created_at:new Date().toISOString()})});openChapter(state.chapter);};
     document.getElementById("toggle-sidebar-btn").onclick=()=>{state.sidebar=!state.sidebar;document.getElementById("sidebar").style.display=state.sidebar?"block":"none";};
     document.getElementById("font-size").oninput=e=>document.getElementById("book-content").style.fontSize=e.target.value+"px";
     document.getElementById("line-height").oninput=e=>document.getElementById("book-content").style.lineHeight=e.target.value;
