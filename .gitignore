@@ -5,6 +5,7 @@ __pycache__/
 .env
 .venv/
 books/
+docs/
 .omc/
 .claude/
 node_modules/
