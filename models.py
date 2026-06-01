@@ -38,6 +38,7 @@ class ChatRequest(BaseModel):
     book_name: str = ""
     quote: str | None = None
     quote_chapter: str | None = None
+    chapter_context: str | None = None
 
 
 class ReadingStats(BaseModel):

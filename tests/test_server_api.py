@@ -222,4 +222,4 @@ class TestFrontend:
         r = client.get("/")
         assert r.status_code == 200
         assert "BookMate" in r.text
-        assert "marked" in r.text  # 包含 marked.js 引用
+        assert "marked" in r.text  # 包含 marked.js

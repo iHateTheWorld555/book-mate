@@ -271,24 +271,51 @@ class BookParser:
     @staticmethod
     def _truncate_title(title: str) -> str:
         """截断过长标题：有些TXT中标题与正文混在同一行。
-        策略：1.句号/分号处截断 2.重复片段检测 3.逗号处截断（短名词短语后） 4.MAX_TITLE_LEN兜底"""
-        # 在内部的句号/分号处截断（末尾的？保留）
-        for i, ch in enumerate(title):
-            if ch in "。；" and i > 3 and i < len(title) - 1:
-                return title[:i]
-        # 检测重复片段：如 "斯多噶主义斯多噶主义" → 取 "斯多噶主义"
+        策略：1.重复片段检测 2.概念结尾标记 3.逗号截断 4.CJK提取 5.句号/冒号处截断 6.MAX_TITLE_LEN兜底"""
         m = BookParser.CHAPTER_RE.match(title)
         if m:
-            body = title[m.end():]
+            prefix = m.group(1) + " "
+            body = m.group(2)
+            # 检测重复片段：如 "斯多噶主义斯多噶主义" → 取 "斯多噶主义"
             for frag_len in range(2, 8):
                 if len(body) > frag_len * 2:
                     frag = body[:frag_len]
                     if body[frag_len:frag_len * 2] == frag:
-                        return title[:m.end()] + frag
+                        return prefix + frag
+            # 概念结尾标记：学/主义/论/说 常标志标题词的结尾
+            if len(body) > 8:
+                for marker in ("主义", "学说",):
+                    idx = body.find(marker)
+                    if 2 <= idx <= 6:
+                        return prefix + body[:idx + len(marker)]
+                for marker in ("学", "论", "说", "派", "法", "道", "术",):
+                    idx = body.find(marker)
+                    if 2 <= idx <= 7:
+                        # 单字标记后若紧跟CJK字符则不是概念结尾（如"哲学家"中的"学"）
+                        after_pos = idx + len(marker)
+                        if after_pos < len(body) and "\u4e00" <= body[after_pos] <= "\u9fff":
+                            continue
+                        return prefix + body[:idx + len(marker)]
             # 逗号前是短名词短语（≤12字）→ 截断
             for i, ch in enumerate(body):
                 if ch in "，" and 2 <= i <= 12:
-                    return title[:m.end()] + body[:i]
+                    return prefix + body[:i]
+            # X.Y编号：正文只取前2-6个CJK字符作为标题
+            if "." in m.group(1) and len(body) > 10:
+                cjk_end = 0
+                for j, ch in enumerate(body):
+                    if "\u4e00" <= ch <= "\u9fff":
+                        cjk_end = j + 1
+                        if cjk_end >= 6:
+                            break
+                    elif cjk_end >= 2:
+                        break
+                if 2 <= cjk_end <= 6:
+                    return prefix + body[:cjk_end]
+        # 在内部的句号/分号/冒号处截断（非编号标题或编号标题的兜底）
+        for i, ch in enumerate(title):
+            if ch in "。；：" and i > 3 and i < len(title) - 1:
+                return title[:i]
         # 兜底：截断过长标题
         if len(title) > BookParser.MAX_TITLE_LEN:
             cut = title[:BookParser.MAX_TITLE_LEN]

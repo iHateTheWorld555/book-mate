@@ -4,9 +4,10 @@ __pycache__/
 *.egg-info/
 .env
 .venv/
-books/*/cache/
-books/*/data/
+books/
 .omc/
 .claude/
 node_modules/
 core.*
+skills-lock.json
+.agents/

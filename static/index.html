@@ -4,134 +4,898 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BookMate</title>
-  <script>
-    // Minimal Markdown renderer (no CDN dependency)
-    function renderMd(text){if(!text)return'';let html=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    // Headings
-    html=html.replace(/^(#{1,4})\s+(.+)$/gm,(_,h,t)=>`<h${h.length}>${t}</h${h.length}>`);
-    // Bold & italic
-    html=html.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
-    html=html.replace(/\*(.+?)\*/g,'<em>$1</em>');
-    // Block quotes
-    html=html.replace(/^&gt;\s?(.+)$/gm,'<blockquote>$1</blockquote>');
-    // Paragraphs: double newline → paragraph break
-    html=html.replace(/\n\n+/g,'</p><p>');
-    html=html.replace(/\n/g,'<br>');
-    return '<p>'+html+'</p>';}
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" />
   <style>
-    :root{--bg-primary:#faf9f5;--bg-secondary:#f5f4ed;--fg-primary:#1a1918;--fg-secondary:#87867f;--border-primary:#e8e6dc;--accent:#d97757;--radius:8px}
-    body{margin:0;background:var(--bg-primary);color:var(--fg-primary);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-    #shelf-view,#reader-view{height:100vh}
-    .toolbar{display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--border-primary);background:var(--bg-secondary)}
-    .grid{padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-    .card{border:1px solid var(--border-primary);border-radius:var(--radius);padding:12px;background:#fff;cursor:pointer}
-    #reader-view{display:none;grid-template-columns:280px 1fr 12px 380px}
-    #sidebar,#chat-panel{border-right:1px solid var(--border-primary);overflow:auto;background:var(--bg-secondary)}
-    #chat-panel{border-right:none;border-left:1px solid var(--border-primary)}
-    #chapter-tree button{display:block;width:100%;text-align:left;border:none;background:transparent;padding:6px 10px}
-    #book-content{padding:20px;overflow:auto;line-height:1.8}
-    #splitter{cursor:col-resize;background:#e2dfd3}
-    .chat-log{padding:10px;height:calc(100% - 120px);overflow:auto}
-    .msg{margin:8px 0;padding:8px;border-radius:6px;background:#fff}
-    .msg.assistant{background:#f8eee9}
-    .controls{padding:10px;border-top:1px solid var(--border-primary)}
-    textarea{width:100%;height:72px}
-    .progress{height:6px;background:#ddd;border-radius:4px;overflow:hidden}
-    .progress>div{height:100%;background:var(--accent);width:0%}
-    ::selection{background:rgba(217,119,87,.2)}
+    :root {
+      --ivory: #faf9f5; --parchment: #f5f4ed; --clay: #d97757; --clay-light: #f0c8b8;
+      --clay-dark: #b85a3c; --mineral: #629987; --mineral-light: #c2ddd4;
+      --oat: #e3dacc; --oat-light: #ede8df; --ink: #1a1918; --ink-soft: #4a4945;
+      --muted: #87867f; --border: #e0ddd4; --shadow: rgba(26,25,24,0.08);
+      --shadow-md: rgba(26,25,24,0.12); --radius: 12px; --radius-sm: 8px; --radius-xs: 6px;
+      --font: "LXGW WenKai", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+      --font-ui: "DM Sans", "Noto Serif SC", "Source Han Serif SC", -apple-system, BlinkMacSystemFont, serif;
+      --transition: 0.2s ease; --sidebar-width: 280px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--oat); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+    body { background: var(--ivory); color: var(--ink); font-family: var(--font-ui); font-size: 16px; -webkit-font-smoothing: antialiased; }
+
+    /* Buttons */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 16px; font-size: 14px; font-weight: 500; font-family: var(--font-ui); color: var(--ink-soft); background: var(--ivory); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--transition); white-space: nowrap; box-shadow: 0 1px 2px var(--shadow); line-height: 1.4; }
+    .btn:hover { background: var(--oat-light); border-color: var(--oat); color: var(--ink); box-shadow: 0 2px 6px var(--shadow-md); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); box-shadow: 0 1px 2px var(--shadow); }
+    .btn-primary { background: var(--clay); color: #fff; border-color: var(--clay); box-shadow: 0 2px 8px rgba(217,119,87,0.25); }
+    .btn-primary:hover { background: var(--clay-dark); border-color: var(--clay-dark); }
+    .btn-mineral { background: var(--mineral); color: #fff; border-color: var(--mineral); box-shadow: 0 2px 8px rgba(98,153,135,0.25); }
+    .btn-mineral:hover { background: #528873; border-color: #528873; }
+    .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; }
+    .btn-ghost:hover { background: var(--oat-light); border-color: transparent; box-shadow: none; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; background: transparent; border-radius: var(--radius-xs); cursor: pointer; color: var(--muted); transition: all var(--transition); }
+    .icon-btn:hover { background: var(--oat-light); color: var(--ink); }
+    .icon-btn svg { width: 16px; height: 16px; }
+
+    /* Bookshelf */
+    #shelf-view { height: 100vh; display: flex; flex-direction: column; }
+    .shelf-header { padding: 40px 48px 28px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--parchment) 0%, var(--ivory) 100%); }
+    .shelf-header h1 { font-family: var(--font); font-size: 38px; font-weight: 600; color: var(--ink); letter-spacing: 1px; }
+    .shelf-header p { color: var(--muted); font-size: 17px; margin-top: 6px; }
+    #book-grid { padding: 32px 48px; display: flex; flex-wrap: wrap; gap: 20px; overflow: auto; flex: 1; align-content: flex-start; }
+    .card { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 24px 28px; cursor: pointer; transition: all var(--transition); position: relative; overflow: hidden; width: 240px; flex-shrink: 0; box-shadow: 0 1px 4px var(--shadow); }
+    .card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--clay), var(--clay-light)); opacity: 0; transition: opacity var(--transition); }
+    .card:hover { border-color: var(--clay-light); box-shadow: 0 6px 20px var(--shadow-md), 0 0 0 1px var(--clay-light); transform: translateY(-3px); }
+    .card:hover::before { opacity: 1; }
+    .card h3 { font-family: var(--font); font-size: 19px; font-weight: 600; margin-bottom: 10px; color: var(--ink); }
+    .card .meta { font-size: 15px; color: var(--muted); }
+    .card .progress-bar { height: 4px; background: var(--oat); border-radius: 2px; margin-top: 14px; overflow: hidden; }
+    .card .progress-bar div { height: 100%; background: linear-gradient(90deg, var(--mineral), var(--mineral-light)); border-radius: 2px; transition: width 0.4s ease; }
+
+    /* Reader */
+    #reader-view { height: 100vh; display: none; grid-template-columns: var(--sidebar-width) 1fr 6px 380px; transition: grid-template-columns 0.3s ease; }
+    #reader-view.sidebar-hidden { grid-template-columns: 0px 1fr 6px 380px; }
+    #sidebar { border-right: 1px solid var(--border); background: var(--parchment); overflow-y: auto; display: flex; flex-direction: column; min-width: 0; transition: opacity 0.3s ease; }
+    #reader-view.sidebar-hidden #sidebar { opacity: 0; pointer-events: none; overflow: hidden; }
+    .sidebar-toolbar { display: flex; align-items: center; gap: 6px; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--ivory); flex-shrink: 0; }
+    #chapter-tree { flex: 1; overflow-y: auto; padding: 8px 0; }
+    #chapter-tree button { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 10px 16px; font-size: 22px; font-family: var(--font-ui); color: var(--ink-soft); cursor: pointer; transition: all var(--transition); line-height: 1.5; }
+    #chapter-tree button:hover { background: var(--oat-light); color: var(--ink); }
+    #chapter-tree button.active { background: var(--clay-light); color: var(--clay-dark); font-weight: 500; }
+    #chapter-tree button.level-0 { padding-left: 16px; font-weight: 600; }
+    #chapter-tree button.level-1 { padding-left: 24px; }
+    #chapter-tree button.level-2 { padding-left: 34px; font-size: 18px; color: var(--muted); }
+    .sidebar-bottom { padding: 14px 16px; border-top: 1px solid var(--border); background: var(--ivory); flex-shrink: 0; }
+    .sidebar-bottom label { display: flex; align-items: center; gap: 10px; font-size: 18px; color: var(--muted); margin-bottom: 10px; }
+    .sidebar-bottom input[type="range"] { flex: 1; accent-color: var(--mineral); }
+    .sidebar-bottom textarea { width: 100%; height: 60px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 17px; font-family: var(--font-ui); color: var(--ink); background: #fff; resize: vertical; outline: none; }
+    .sidebar-bottom textarea:focus { border-color: var(--clay); box-shadow: 0 0 0 3px rgba(217,119,87,0.12); }
+    #splitter { cursor: col-resize; background: var(--border); border-radius: 3px; }
+    #splitter:hover { background: var(--clay-light); }
+
+    /* Book content */
+    #book-content { padding: 48px 56px; overflow-y: auto; font-family: var(--font); font-size: 22px; line-height: 1.9; color: var(--ink); background: var(--ivory); }
+    #book-content h1,#book-content h2,#book-content h3,#book-content h4 { font-family: var(--font-ui); font-weight: 600; margin: 1.6em 0 0.6em; color: var(--ink); }
+    #book-content h1 { font-size: 30px; } #book-content h2 { font-size: 26px; }
+    #book-content h3 { font-size: 23px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    #book-content h4 { font-size: 20px; color: var(--ink-soft); }
+    #book-content p { margin: 0.8em 0; text-indent: 2em; }
+    #book-content blockquote { margin: 1.2em 0; padding: 12px 20px; border-left: 3px solid var(--clay); background: var(--parchment); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--ink-soft); }
+    #book-content ::selection { background: rgba(217,119,87,0.2); }
+
+    /* Inline highlight & note markers */
+    .bookmark-hl { background: rgba(217,119,87,0.2); border-radius: 2px; padding: 0 1px; cursor: pointer; transition: background 0.15s; }
+    .bookmark-hl:hover { background: rgba(217,119,87,0.35); }
+    .note-marker {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 16px; height: 20px; vertical-align: super; cursor: pointer;
+      margin-left: 2px; transition: all var(--transition);
+    }
+    .note-marker:hover { transform: scale(1.2); }
+    .note-marker svg { width: 14px; height: 16px; fill: var(--mineral); }
+
+    /* Note popup */
+    .note-popup { position: fixed; z-index: 300; background: var(--ivory); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; max-width: 320px; box-shadow: 0 8px 30px var(--shadow-md); font-family: var(--font-ui); font-size: 15px; line-height: 1.6; color: var(--ink-soft); }
+    .note-popup .note-popup-quote { font-size: 13px; color: var(--clay-dark); background: var(--clay-light); padding: 6px 10px; border-radius: var(--radius-xs); margin-bottom: 10px; border-left: 3px solid var(--clay); }
+    .note-popup .note-popup-text { white-space: pre-wrap; }
+    .note-popup .note-popup-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .note-popup .note-popup-actions .btn-sm { font-size: 12px; padding: 4px 10px; }
+
+    /* Floating Selection Toolbar */
+    #selection-toolbar { position: fixed; display: none; z-index: 200; background: var(--ink); border-radius: var(--radius); padding: 5px 6px; box-shadow: 0 6px 24px rgba(26,25,24,0.2); animation: toolbarIn 0.18s ease; }
+    #selection-toolbar::after { content: ""; position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%); border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 6px solid var(--ink); }
+    @keyframes toolbarIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .sel-btn { display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; font-size: 14px; font-weight: 500; font-family: var(--font-ui); color: #fff; background: transparent; border: none; border-radius: var(--radius-xs); cursor: pointer; transition: all var(--transition); white-space: nowrap; }
+    .sel-btn:hover { background: rgba(255,255,255,0.15); }
+    .sel-btn.highlight-btn:hover { background: rgba(217,119,87,0.35); }
+    .sel-btn.note-btn:hover { background: rgba(98,153,135,0.35); }
+    .sel-divider { display: inline-block; width: 1px; height: 20px; background: rgba(255,255,255,0.2); margin: 0 2px; vertical-align: middle; }
+
+    /* Note Input Panel (slide up) */
+    #note-input-panel { position: fixed; bottom: 0; left: 0; right: 0; z-index: 400; background: var(--ivory); border-top: 1px solid var(--border); box-shadow: 0 -4px 20px var(--shadow-md); padding: 20px 32px 24px; transform: translateY(100%); transition: transform 0.3s ease; }
+    #note-input-panel.open { transform: translateY(0); }
+    #note-input-panel .note-panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    #note-input-panel .note-panel-header h3 { font-family: var(--font); font-size: 18px; font-weight: 600; }
+    #note-input-panel .note-panel-quote { font-size: 14px; color: var(--clay-dark); background: var(--clay-light); padding: 8px 12px; border-radius: var(--radius-xs); margin-bottom: 12px; border-left: 3px solid var(--clay); max-height: 60px; overflow: hidden; line-height: 1.5; }
+    #note-input-panel textarea { width: 100%; height: 100px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 16px; font-family: var(--font-ui); color: var(--ink); background: #fff; resize: none; outline: none; line-height: 1.6; }
+    #note-input-panel textarea:focus { border-color: var(--clay); box-shadow: 0 0 0 3px rgba(217,119,87,0.12); }
+    #note-input-panel .note-panel-actions { display: flex; gap: 10px; margin-top: 12px; justify-content: flex-end; }
+
+    /* Chat panel */
+    #chat-panel { border-left: 1px solid var(--border); background: var(--parchment); display: flex; flex-direction: column; overflow: hidden; }
+    .chat-header { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--ivory); flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
+    .chat-header .chat-title { font-size: 20px; font-weight: 600; flex: 1; }
+    .chat-header .msg-badge { font-size: 11px; background: var(--oat); color: var(--muted); padding: 2px 7px; border-radius: 10px; }
+    .ctx-bar { height: 3px; background: var(--oat); flex-shrink: 0; }
+    .ctx-bar div { height: 100%; background: linear-gradient(90deg, var(--mineral), var(--clay)); width: 0%; transition: width 0.3s ease; }
+    .ctx-label { font-size: 11px; color: var(--muted); padding: 2px 14px 0; text-align: right; flex-shrink: 0; }
+    #chat-log { flex: 1; overflow-y: auto; padding: 18px; }
+    .msg { margin-bottom: 14px; padding: 14px 16px; border-radius: var(--radius); font-size: 20px; line-height: 1.7; max-width: 100%; overflow-wrap: break-word; word-break: break-word; }
+    .msg.user { background: #fff; border: 1px solid var(--border); color: var(--ink); box-shadow: 0 1px 4px var(--shadow); }
+    .msg.assistant { background: linear-gradient(135deg, #fdf4ef 0%, #fef8f4 100%); border: 1px solid var(--clay-light); color: var(--ink-soft); box-shadow: 0 1px 4px var(--shadow); }
+    .msg.assistant p { text-indent: 0; margin: 0.4em 0; }
+    .msg.assistant p:first-child { margin-top: 0; }
+    .msg.assistant p:last-child { margin-bottom: 0; }
+    .msg.assistant pre { background: var(--parchment); border: 1px solid var(--border); border-radius: var(--radius-xs); padding: 10px 14px; overflow-x: auto; font-size: 14px; margin: 0.6em 0; }
+    .msg.assistant code { font-size: 14px; background: var(--oat-light); padding: 1px 5px; border-radius: 3px; }
+    .msg.assistant pre code { background: none; padding: 0; }
+    .msg.assistant ul, .msg.assistant ol { padding-left: 1.5em; margin: 0.4em 0; }
+    .msg.assistant li { margin: 0.2em 0; }
+    .msg.assistant blockquote { border-left: 3px solid var(--clay-light); padding-left: 12px; color: var(--muted); margin: 0.6em 0; }
+    .msg.assistant table { border-collapse: collapse; margin: 0.6em 0; width: 100%; }
+    .msg.assistant th, .msg.assistant td { border: 1px solid var(--border); padding: 6px 10px; font-size: 14px; }
+
+    /* Quote pill - Cursor-style reference chip */
+    .quote-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px;
+      background: var(--clay-light); color: var(--clay-dark); border-radius: 20px;
+      font-size: 12px; font-weight: 600; font-family: var(--font-ui); line-height: 1.4;
+      cursor: pointer; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      margin-bottom: 6px; user-select: none;
+    }
+    .quote-pill .qp-icon { width: 14px; height: 14px; flex-shrink: 0; }
+    .quote-pill:hover { background: #e8b9a7; }
+    .quote-pill-full { display: none; font-size: 13px; color: var(--ink-soft); background: var(--parchment); padding: 8px 12px; border-radius: var(--radius-xs); margin-bottom: 6px; border-left: 2px solid var(--clay-light); line-height: 1.5; white-space: pre-wrap; max-height: 120px; overflow: auto; }
+    .quote-pill-full.show { display: block; }
+
+    /* Chat input with quote pill */
+    .chat-controls { padding: 14px 18px; border-top: 1px solid var(--border); background: var(--ivory); flex-shrink: 0; }
+    .chat-input-quote { display: none; margin-bottom: 8px; }
+    .chat-input-quote .quote-pill { cursor: pointer; }
+    .chat-input-quote .quote-pill .qp-remove { margin-left: 4px; font-weight: 700; opacity: 0.6; }
+    .chat-input-quote .quote-pill .qp-remove:hover { opacity: 1; }
+    .chat-controls textarea { width: 100%; height: 78px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 18px; font-family: var(--font-ui); color: var(--ink); background: #fff; resize: none; outline: none; line-height: 1.5; }
+    .chat-controls textarea:focus { border-color: var(--clay); box-shadow: 0 0 0 3px rgba(217,119,87,0.12); }
+    .chat-controls .send-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+    .chat-controls .hint { font-size: 14px; color: var(--muted); }
+    .chat-controls textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+    .chat-controls .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Memory panel */
+    #memory-panel { position: fixed; bottom: 0; left: 0; right: 0; z-index: 400; background: var(--ivory); border-top: 1px solid var(--border); box-shadow: 0 -4px 20px var(--shadow-md); padding: 20px 32px 24px; transform: translateY(100%); transition: transform 0.3s ease; max-height: 60vh; overflow-y: auto; }
+    #memory-panel.open { transform: translateY(0); }
+    .mem-entry { padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; background: #fff; font-size: 14px; line-height: 1.6; color: var(--ink-soft); }
+    .panel-close-btn { position: absolute; top: 14px; right: 18px; width: 28px; height: 28px; border: none; background: transparent; border-radius: 50%; cursor: pointer; font-size: 18px; color: var(--muted); display: flex; align-items: center; justify-content: center; transition: all var(--transition); }
+    .panel-close-btn:hover { background: var(--oat-light); color: var(--ink); }
+
+    /* Session history panel */
+    #session-panel { position: fixed; bottom: 0; left: 0; right: 0; z-index: 400; background: var(--ivory); border-top: 1px solid var(--border); box-shadow: 0 -4px 20px var(--shadow-md); padding: 20px 32px 24px; transform: translateY(100%); transition: transform 0.3s ease; max-height: 60vh; overflow-y: auto; }
+    #session-panel.open { transform: translateY(0); }
+    .session-entry { padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; background: #fff; cursor: pointer; transition: all var(--transition); display: flex; align-items: flex-start; gap: 12px; }
+    .session-entry:hover { border-color: var(--clay-light); box-shadow: 0 2px 8px var(--shadow); }
+    .session-entry .session-info { flex: 1; min-width: 0; }
+    .session-entry .session-preview { font-size: 14px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+    .session-entry .session-meta { font-size: 12px; color: var(--muted); }
+    .session-entry .session-delete { flex-shrink: 0; color: var(--muted); background: none; border: none; cursor: pointer; padding: 4px; border-radius: var(--radius-xs); font-size: 16px; line-height: 1; }
+    .session-entry .session-delete:hover { color: var(--clay); background: var(--clay-light); }
+
+    /* Floating sidebar toggle */
+    #sidebar-toggle-floating { position: fixed; top: 14px; left: 14px; z-index: 100; display: none; width: 40px; height: 40px; border-radius: 50%; background: var(--ivory); border: 1px solid var(--border); box-shadow: 0 2px 10px var(--shadow-md); cursor: pointer; align-items: center; justify-content: center; color: var(--ink-soft); transition: all var(--transition); }
+    #sidebar-toggle-floating:hover { background: var(--oat-light); }
+
+    @media (max-width: 900px) { #reader-view { grid-template-columns: 1fr; } #sidebar, #splitter, #chat-panel { display: none; } #book-content { padding: 20px; font-size: 18px; } }
   </style>
 </head>
 <body>
   <div id="shelf-view">
-    <div class="toolbar"><strong>BookMate 书架</strong></div>
-    <div id="book-grid" class="grid"></div>
+    <div class="shelf-header"><h1>BookMate</h1><p>AI-powered reading companion</p></div>
+    <div id="book-grid"></div>
   </div>
+
   <div id="reader-view">
     <aside id="sidebar">
-      <div class="toolbar">
-        <button id="back-btn">返回</button>
-        <button id="toggle-sidebar-btn">折叠</button>
-        <button id="add-highlight-btn">高亮</button>
-        <button id="save-note-btn">保存笔记</button>
+      <div class="sidebar-toolbar">
+        <button class="btn btn-ghost" id="back-btn"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12L6 8l4-4"/></svg> Back</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-ghost" id="toggle-sidebar-btn"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="14" height="14" rx="2"/><line x1="5.5" y1="1" x2="5.5" y2="15"/></svg> Hide</button>
       </div>
       <div id="chapter-tree"></div>
-      <div id="highlight-list" style="padding:10px"></div>
-      <div style="padding:10px">
-        <label>字号 <input id="font-size" type="range" min="14" max="28" value="18"></label>
-        <label>行距 <input id="line-height" type="range" min="1.4" max="2.4" step="0.1" value="1.8"></label>
-        <textarea id="chapter-note" placeholder="章节笔记"></textarea>
+      <div class="sidebar-bottom">
+        <label>Font <input id="font-size" type="range" min="16" max="34" value="22"></label>
+        <label>Line <input id="line-height" type="range" min="1.4" max="2.6" step="0.1" value="1.9"></label>
+        <textarea id="chapter-note" placeholder="Chapter notes..."></textarea>
+        <button class="btn btn-mineral" id="save-note-btn" style="width:100%;margin-top:8px">Save Note</button>
       </div>
     </aside>
+
     <main id="book-content"></main>
     <div id="splitter"></div>
+
     <aside id="chat-panel">
-      <div class="toolbar">伴读对话 <span id="tool-status" style="font-size:12px;color:#666"></span></div>
-      <div class="progress"><div id="ctx-bar"></div></div>
-      <div id="chat-log" class="chat-log"></div>
-      <div class="controls">
-        <textarea id="chat-input" placeholder="输入问题，Ctrl+L 引用选中文本"></textarea>
-        <button id="send-btn">发送</button>
+      <div class="chat-header">
+        <span class="chat-title">Chat</span>
+        <span class="msg-badge" id="msg-badge">0</span>
+        <button class="icon-btn" id="chat-rewind-btn" title="Rewind last exchange"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l3-3M3 8l3 3"/><path d="M6 8a5 5 0 019 0"/></svg></button>
+        <button class="icon-btn" id="chat-new-btn" title="New chat"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        <button class="icon-btn" id="chat-mem-btn" title="View memories"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4a2 2 0 012-2h8a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V4z"/><path d="M4 14l3-2h2l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="icon-btn" id="chat-sessions-btn" title="Session history"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h12M2 8h12M2 12h8"/></svg></button>
+      </div>
+      <div class="ctx-bar"><div id="ctx-bar"></div></div>
+      <div class="ctx-label" id="ctx-label"></div>
+      <div id="chat-log"></div>
+      <div class="chat-controls">
+        <div class="chat-input-quote" id="chat-input-quote"></div>
+        <textarea id="chat-input" placeholder="Ask about this book..."></textarea>
+        <div class="send-row">
+          <span class="hint">Enter to send, Shift+Enter for newline</span>
+          <button class="btn btn-primary" id="send-btn">Send</button>
+        </div>
       </div>
     </aside>
   </div>
+
+  <div id="selection-toolbar">
+    <button class="sel-btn highlight-btn" id="sel-highlight-btn">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="3" width="12" height="8" rx="2" fill="#d97757" opacity="0.5"/><path d="M3 5h8M3 7h5" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/></svg> Highlight
+    </button>
+    <span class="sel-divider"></span>
+    <button class="sel-btn note-btn" id="sel-note-btn">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 2h5l3 3v7a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z" stroke="#fff" stroke-width="1.2"/><path d="M8 2v3h3" stroke="#fff" stroke-width="1.2"/></svg> Note
+    </button>
+  </div>
+
+  <div id="note-input-panel">
+    <div class="note-panel-header"><h3>Add Note</h3><button class="btn btn-ghost" id="note-cancel-btn">Cancel</button></div>
+    <div class="note-panel-quote" id="note-panel-quote"></div>
+    <textarea id="note-panel-textarea" placeholder="Write your note..."></textarea>
+    <div class="note-panel-actions"><button class="btn btn-primary" id="note-save-btn">Save</button></div>
+  </div>
+
+  <div id="memory-panel">
+    <h3 style="font-family:var(--font);font-size:20px;font-weight:600;padding-right:40px">Hy-Memory</h3>
+    <button class="panel-close-btn" id="mem-close-btn">&times;</button>
+    <div id="memory-list"></div>
+  </div>
+
+  <div id="session-panel">
+    <h3 style="font-family:var(--font);font-size:20px;font-weight:600;padding-right:40px">Session History</h3>
+    <button class="panel-close-btn" id="session-close-btn">&times;</button>
+    <div id="session-list"></div>
+  </div>
+
+  <button id="sidebar-toggle-floating" title="Show sidebar">
+    <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="14" height="14" rx="2"/><line x1="5.5" y1="1" x2="5.5" y2="15"/></svg>
+  </button>
+
   <script>
-    const state={book:null,chapters:[],chapter:0,quote:"",sidebar:true};
-    async function api(url,opt){const r=await fetch(url,opt);if(!r.ok)throw new Error(await r.text());return r.json();}
-    function goShelf(){location.hash="#shelf"}
-    function goReader(book){location.hash=`#reader?book=${encodeURIComponent(book)}`}
-    async function renderShelf(){
-      const books=await api("api/books");
-      const grid=document.getElementById("book-grid");grid.innerHTML="";
-      books.forEach(b=>{const el=document.createElement("div");el.className="card";el.innerHTML=`<h4>${b.name}</h4><p>进度 ${(b.progress*100).toFixed(1)}%</p>`;el.onclick=()=>goReader(b.name);grid.appendChild(el);});
+    const state = { book: null, chapters: [], chapter: 0, quote: "", sidebar: true, pendingNoteText: "", chapterHighlights: [], chatSending: false, msgCount: 0 };
+
+    // ---- Settings persistence ----
+    function loadSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem("bookmate_settings") || "{}");
+        if (s.fontSize) document.getElementById("font-size").value = s.fontSize;
+        if (s.lineHeight) document.getElementById("line-height").value = s.lineHeight;
+        if (s.sidebar === false) { state.sidebar = false; updateSidebarState(); }
+        applySettings();
+      } catch (e) {}
     }
-    async function loadReader(book){
-      state.book=book;
-      const data=await api(`api/books/${encodeURIComponent(book)}/chapters`);
-      state.chapters=data.chapters||[];
-      const tree=document.getElementById("chapter-tree");tree.innerHTML="";
-      state.chapters.forEach(ch=>{const b=document.createElement("button");b.textContent=`${" ".repeat(Math.max(0,ch.level-1)*2)}${ch.title}`;b.onclick=()=>openChapter(ch.index);tree.appendChild(b);});
+    function saveSettings() {
+      try {
+        localStorage.setItem("bookmate_settings", JSON.stringify({
+          fontSize: document.getElementById("font-size").value,
+          lineHeight: document.getElementById("line-height").value,
+          sidebar: state.sidebar
+        }));
+      } catch (e) {}
+    }
+    function applySettings() {
+      const fs = document.getElementById("font-size").value;
+      const lh = document.getElementById("line-height").value;
+      document.getElementById("book-content").style.fontSize = fs + "px";
+      document.getElementById("book-content").style.lineHeight = lh;
+    }
+
+    async function api(url, opt) { const r = await fetch(url, opt); if (!r.ok) throw new Error(await r.text()); return r.json(); }
+    function goShelf() { location.hash = "#shelf"; }
+    function goReader(book) { location.hash = `#reader?book=${encodeURIComponent(book)}`; }
+
+    // ---- Bookshelf ----
+    async function renderShelf() {
+      const books = await api("api/books");
+      const grid = document.getElementById("book-grid"); grid.innerHTML = "";
+      books.forEach(b => {
+        const el = document.createElement("div"); el.className = "card";
+        const pct = (b.progress * 100).toFixed(0);
+        el.innerHTML = `<h3>${b.name}</h3><div class="meta">${b.total_chapters} chapters &middot; ${pct}% read</div><div class="progress-bar"><div style="width:${pct}%"></div></div>`;
+        el.onclick = () => goReader(b.name); grid.appendChild(el);
+      });
+    }
+
+    // ---- Note marker SVG icon ----
+    function noteMarkerSVG() {
+      return `<svg viewBox="0 0 14 18" fill="none"><path d="M2 1h10a1 1 0 011 1v12a1 1 0 01-1 1H5l-3 3V2a1 1 0 011-1z" fill="currentColor" opacity="0.9"/><path d="M4 5h6M4 8h4" stroke="#fff" stroke-width="1" stroke-linecap="round"/></svg>`;
+    }
+
+    // ---- Apply annotations to book content ----
+    function applyAnnotations(highlights) {
+      const content = document.getElementById("book-content");
+      const chapterHls = highlights.filter(h => h.chapter_index === state.chapter);
+      state.chapterHighlights = chapterHls;
+      if (!chapterHls.length) return;
+
+      for (const hl of chapterHls) {
+        const text = hl.text;
+        if (!text || text.length < 2) continue;
+
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+        for (const node of textNodes) {
+          const nodeText = node.textContent;
+          const idx = nodeText.indexOf(text);
+          if (idx === -1) continue;
+
+          const parent = node.parentNode;
+          const before = nodeText.substring(0, idx);
+          const match = nodeText.substring(idx, idx + text.length);
+          const after = nodeText.substring(idx + text.length);
+
+          const frag = document.createDocumentFragment();
+
+          if (before) frag.appendChild(document.createTextNode(before));
+
+          if (hl.note) {
+            const span = document.createElement("span");
+            span.textContent = match;
+            frag.appendChild(span);
+            const marker = document.createElement("span");
+            marker.className = "note-marker";
+            marker.innerHTML = noteMarkerSVG();
+            marker.dataset.noteId = hl.id;
+            marker.dataset.note = hl.note;
+            marker.dataset.quote = hl.text;
+            frag.appendChild(marker);
+          } else {
+            const mark = document.createElement("mark");
+            mark.className = "bookmark-hl";
+            mark.dataset.hlId = hl.id;
+            mark.textContent = match;
+            mark.onclick = (e) => { e.stopPropagation(); removeHighlight(hl.id); };
+            frag.appendChild(mark);
+          }
+
+          if (after) frag.appendChild(document.createTextNode(after));
+          parent.replaceChild(frag, node);
+          break;
+        }
+      }
+
+      content.querySelectorAll(".note-marker").forEach(m => {
+        m.onclick = (e) => { e.stopPropagation(); showNotePopup(m); };
+      });
+    }
+
+    async function removeHighlight(hlId) {
+      await fetch(`api/books/${encodeURIComponent(state.book)}/highlights/${hlId}`, { method: "DELETE" });
+      openChapter(state.chapter);
+    }
+
+    // ---- Note popup ----
+    function showNotePopup(marker) {
+      closeNotePopup();
+      const popup = document.createElement("div");
+      popup.className = "note-popup";
+      popup.id = "active-note-popup";
+      const quote = marker.dataset.quote || "";
+      const note = marker.dataset.note || "";
+      const noteId = marker.dataset.noteId || "";
+      popup.innerHTML = (quote ? `<div class="note-popup-quote">${quote.slice(0, 200)}</div>` : "") + `<div class="note-popup-text">${note}</div>` + `<div class="note-popup-actions"><button class="btn btn-sm" id="note-edit-btn">Edit</button><button class="btn btn-sm" style="color:var(--clay)" id="note-del-btn">Delete</button></div>`;
+      const rect = marker.getBoundingClientRect();
+      popup.style.position = "fixed";
+      popup.style.left = `${Math.max(8, Math.min(rect.left - 10, window.innerWidth - 340))}px`;
+      popup.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 200)}px`;
+      document.body.appendChild(popup);
+      document.getElementById("note-edit-btn").onclick = (e) => { e.stopPropagation(); closeNotePopup(); editNote(noteId, note, quote); };
+      document.getElementById("note-del-btn").onclick = (e) => { e.stopPropagation(); closeNotePopup(); deleteNote(noteId); };
+    }
+    function closeNotePopup() { const e = document.getElementById("active-note-popup"); if (e) e.remove(); }
+    async function editNote(noteId, currentNote, quote) {
+      state.pendingNoteText = quote;
+      document.getElementById("note-panel-quote").textContent = quote;
+      document.getElementById("note-panel-textarea").value = currentNote;
+      const panel = document.getElementById("note-input-panel");
+      panel.classList.add("open");
+      document.getElementById("note-panel-textarea").focus();
+      // Override save to update existing note instead of creating new
+      const saveBtn = document.getElementById("note-save-btn");
+      const oldOnclick = saveBtn.onclick;
+      saveBtn.onclick = async () => {
+        const newNote = document.getElementById("note-panel-textarea").value.trim();
+        await fetch(`api/books/${encodeURIComponent(state.book)}/highlights/${noteId}`, {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: newNote })
+        });
+        closeNotePanel(); openChapter(state.chapter);
+        saveBtn.onclick = oldOnclick;
+      };
+    }
+    async function deleteNote(noteId) {
+      await fetch(`api/books/${encodeURIComponent(state.book)}/highlights/${noteId}`, { method: "DELETE" });
+      openChapter(state.chapter);
+    }
+    document.addEventListener("click", (e) => { if (!e.target.closest(".note-marker") && !e.target.closest(".note-popup")) closeNotePopup(); });
+
+    // ---- Quote pill (Cursor-style, click-to-toggle) ----
+    function getChapterTitle() {
+      if (!state.chapters.length) return "";
+      const ch = state.chapters[state.chapter];
+      return ch ? ch.title : "";
+    }
+
+    function makeQuotePill(quote, chapterTitle, removable) {
+      const container = document.createElement("span");
+      const pill = document.createElement("span");
+      pill.className = "quote-pill";
+      pill.innerHTML = `<svg class="qp-icon" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 4h10M4 7h6M5 10h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Ch.${state.chapter} ${chapterTitle.slice(0, 12)}</span>`;
+      if (removable) {
+        const rm = document.createElement("span");
+        rm.className = "qp-remove";
+        rm.textContent = "\u00d7";
+        pill.appendChild(rm);
+      }
+
+      const fullDiv = document.createElement("div");
+      fullDiv.className = "quote-pill-full";
+      fullDiv.textContent = quote.slice(0, 500);
+
+      // Click to toggle full text
+      pill.onclick = (e) => {
+        if (e.target.closest(".qp-remove")) return;
+        fullDiv.classList.toggle("show");
+      };
+
+      container.appendChild(pill);
+      container.appendChild(fullDiv);
+      return container;
+    }
+
+    function updateChatInputQuote() {
+      const container = document.getElementById("chat-input-quote");
+      if (!state.quote) { container.style.display = "none"; container.innerHTML = ""; return; }
+      const chTitle = getChapterTitle();
+      container.innerHTML = "";
+      const el = makeQuotePill(state.quote, chTitle, true);
+      el.querySelector(".qp-remove").onclick = (e) => { e.stopPropagation(); state.quote = ""; updateChatInputQuote(); };
+      container.appendChild(el);
+      container.style.display = "block";
+    }
+
+    // ---- Reader ----
+    async function loadReader(book) {
+      state.book = book;
+      const data = await api(`api/books/${encodeURIComponent(book)}/chapters`);
+      state.chapters = data.chapters || [];
+      const tree = document.getElementById("chapter-tree"); tree.innerHTML = "";
+      state.chapters.forEach(ch => {
+        const b = document.createElement("button"); b.textContent = ch.title; b.className = `level-${ch.level}`;
+        b.onclick = () => openChapter(ch.index); tree.appendChild(b);
+      });
       openChapter(0);
+      loadChatHistory();
+      refreshContextUsage();
     }
-    async function openChapter(i){
-      state.chapter=i;
-      const data=await api(`api/books/${encodeURIComponent(state.book)}/chapters/${i}`);
-      const c=document.getElementById("book-content");
-      c.innerHTML=renderMd(data.markdown||"");
-      await fetch(`api/books/${encodeURIComponent(state.book)}/progress?chapter_index=${i}&chunk_index=0`,{method:"POST"});
-      const note=await api(`api/books/${encodeURIComponent(state.book)}/notes/${i}`);
-      document.getElementById("chapter-note").value=note.content||"";
-      const hs=await api(`api/books/${encodeURIComponent(state.book)}/highlights`);
-      document.getElementById("highlight-list").innerHTML=hs.filter(x=>x.chapter_index===i).map(x=>`<div class="card"><small>${x.text.slice(0,60)}</small><br><small>${x.note||""}</small></div>`).join("");
+
+    async function openChapter(i) {
+      state.chapter = i;
+      document.querySelectorAll("#chapter-tree button").forEach((btn, idx) => btn.classList.toggle("active", idx === i));
+      const data = await api(`api/books/${encodeURIComponent(state.book)}/chapters/${i}`);
+      document.getElementById("book-content").innerHTML = marked.parse(data.markdown || "");
+      await fetch(`api/books/${encodeURIComponent(state.book)}/progress?chapter_index=${i}&chunk_index=0`, { method: "POST" });
+      const note = await api(`api/books/${encodeURIComponent(state.book)}/notes/${i}`);
+      document.getElementById("chapter-note").value = note.content || "";
+      const hs = await api(`api/books/${encodeURIComponent(state.book)}/highlights`);
+      applyAnnotations(hs);
     }
-    async function sendChat(){
-      const input=document.getElementById("chat-input");const text=input.value.trim();if(!text)return;
-      const log=document.getElementById("chat-log");
-      const user=document.createElement("div");user.className="msg";user.textContent=(state.quote?`[引用] ${state.quote}\n`:"")+text;log.appendChild(user);
-      input.value="";const a=document.createElement("div");a.className="msg assistant";a.textContent="";log.appendChild(a);
-      const r=await fetch(`api/books/${encodeURIComponent(state.book)}/chat`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({book_name:state.book,message:text,quote:state.quote,quote_chapter:String(state.chapter)})});
-      state.quote="";
-      const reader=r.body.getReader();const dec=new TextDecoder();
-      while(true){const {value,done}=await reader.read();if(done)break;const chunk=dec.decode(value);chunk.split("\n\n").forEach(x=>{if(!x.startsWith("data: "))return;const d=JSON.parse(x.slice(6));if(d.type==="content")a.textContent+=d.content;if(d.type==="context_usage")document.getElementById("ctx-bar").style.width=`${(d.ratio*100).toFixed(1)}%`;if(d.type==="tool_status")document.getElementById("tool-status").textContent=`调用 ${d.tool}...`;});}
-      document.getElementById("tool-status").textContent="";
-      log.scrollTop=log.scrollHeight;
+
+    // ---- Chat ----
+    async function loadChatHistory() {
+      const log = document.getElementById("chat-log");
+      log.innerHTML = "";
+      try {
+        const history = await api(`api/books/${encodeURIComponent(state.book)}/chat/history`);
+        for (const msg of history) {
+          if (msg.role === "tool" || msg.role === "system") continue;
+          const div = document.createElement("div");
+          div.className = `msg ${msg.role}`;
+          if (msg.role === "user") {
+            div.textContent = msg.content || "";
+          } else if (msg.role === "assistant") {
+            if (msg.content) {
+              div.innerHTML = marked.parse(msg.content);
+            }
+          }
+          log.appendChild(div);
+        }
+        updateMsgBadge();
+        log.scrollTop = log.scrollHeight;
+      } catch (e) {}
     }
-    function route(){
-      const h=location.hash||"#shelf";
-      const shelf=document.getElementById("shelf-view"), reader=document.getElementById("reader-view");
-      if(h.startsWith("#reader")){shelf.style.display="none";reader.style.display="grid";const u=new URL("http://x/"+h.slice(1));loadReader(u.searchParams.get("book"));}else{shelf.style.display="block";reader.style.display="none";renderShelf();}
+
+    async function refreshContextUsage() {
+      try {
+        const data = await api(`api/books/${encodeURIComponent(state.book)}/chat/context`);
+        const pct = (data.ratio * 100).toFixed(1);
+        document.getElementById("ctx-bar").style.width = `${pct}%`;
+        document.getElementById("ctx-label").textContent = `上下文: ${pct}% (${(data.tokens / 1000).toFixed(1)}k / ${(data.window / 1000).toFixed(0)}k)`;
+      } catch (e) {}
     }
-    document.getElementById("back-btn").onclick=goShelf;
-    document.getElementById("send-btn").onclick=sendChat;
-    document.getElementById("save-note-btn").onclick=async()=>{await fetch(`api/books/${encodeURIComponent(state.book)}/notes/${state.chapter}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({book_name:state.book,chapter_index:state.chapter,content:document.getElementById("chapter-note").value,updated_at:new Date().toISOString()})});};
-    document.getElementById("add-highlight-btn").onclick=async()=>{const t=state.quote||getSelection().toString().trim();if(!t)return;const note=prompt("批注（可选）","")||"";await fetch(`api/books/${encodeURIComponent(state.book)}/highlights`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:crypto.randomUUID(),book_name:state.book,chapter_index:state.chapter,text:t,start_offset:0,end_offset:t.length,color:"#ebc9b7",note,created_at:new Date().toISOString()})});openChapter(state.chapter);};
-    document.getElementById("toggle-sidebar-btn").onclick=()=>{state.sidebar=!state.sidebar;document.getElementById("sidebar").style.display=state.sidebar?"block":"none";};
-    document.getElementById("font-size").oninput=e=>document.getElementById("book-content").style.fontSize=e.target.value+"px";
-    document.getElementById("line-height").oninput=e=>document.getElementById("book-content").style.lineHeight=e.target.value;
-    document.getElementById("book-content").addEventListener("mouseup",()=>{state.quote=getSelection().toString().trim();});
-    document.getElementById("chat-input").addEventListener("keydown",(e)=>{if(e.key==="l"&&e.ctrlKey){e.preventDefault();if(state.quote)e.target.value=`> [${state.chapter}] "${state.quote}"\n\n`+e.target.value;}});
-    const split=document.getElementById("splitter");let down=false;split.onmousedown=()=>down=true;window.onmouseup=()=>down=false;window.onmousemove=(e)=>{if(!down)return;const rv=document.getElementById("reader-view");const w=rv.clientWidth-e.clientX;document.getElementById("chat-panel").style.width=Math.min(600,Math.max(260,w))+"px";};
-    window.addEventListener("hashchange",route);route();
+
+    function updateMsgBadge() {
+      const msgs = document.querySelectorAll("#chat-log .msg");
+      state.msgCount = msgs.length;
+      document.getElementById("msg-badge").textContent = msgs.length;
+    }
+
+    async function sendChat() {
+      if (state.chatSending) return;
+      const input = document.getElementById("chat-input");
+      const text = input.value.trim();
+      if (!text) return;
+
+      state.chatSending = true;
+      input.disabled = true;
+      document.getElementById("send-btn").disabled = true;
+
+      const log = document.getElementById("chat-log");
+      const userDiv = document.createElement("div"); userDiv.className = "msg user";
+
+      const savedQuote = state.quote;
+      if (savedQuote) {
+        const pillEl = makeQuotePill(savedQuote, getChapterTitle(), false);
+        userDiv.appendChild(pillEl);
+      }
+
+      userDiv.appendChild(document.createTextNode(text));
+      log.appendChild(userDiv);
+      updateMsgBadge();
+
+      input.value = "";
+      state.quote = "";
+      updateChatInputQuote();
+      hideSelectionToolbar();
+
+      // Tool status indicator
+      const toolIndicator = document.createElement("div");
+      toolIndicator.className = "msg assistant";
+      toolIndicator.style.cssText = "font-size:14px;color:var(--muted);padding:10px 16px;";
+      toolIndicator.textContent = "正在思考...";
+      log.appendChild(toolIndicator);
+
+      const asstDiv = document.createElement("div");
+      asstDiv.className = "msg assistant";
+      asstDiv.style.display = "none";
+      log.appendChild(asstDiv);
+      log.scrollTop = log.scrollHeight;
+
+      const chTitle = getChapterTitle();
+      const chapterCtx = chTitle ? `第${state.chapter}章 ${chTitle}` : "";
+
+      try {
+        // POST to start generation, get task_id
+        const startR = await fetch(`api/books/${encodeURIComponent(state.book)}/chat`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ book_name: state.book, message: text, quote: savedQuote, quote_chapter: String(state.chapter), chapter_context: chapterCtx })
+        });
+        if (!startR.ok) {
+          asstDiv.style.display = "block";
+          asstDiv.textContent = "Error: " + await startR.text();
+          state.chatSending = false; input.disabled = false; document.getElementById("send-btn").disabled = false;
+          return;
+        }
+        const { task_id } = await startR.json();
+
+        // Poll for events
+        let after = 0;
+        let fullText = "";
+        while (true) {
+          await new Promise(r => setTimeout(r, 300)); // poll every 300ms
+          const pollR = await fetch(`api/books/${encodeURIComponent(state.book)}/chat/poll/${task_id}?after=${after}`);
+          const pollData = await pollR.json();
+
+          for (const eventStr of pollData.events) {
+            // eventStr is "data: {...}\n" format
+            for (const line of eventStr.split("\n")) {
+              if (!line.startsWith("data: ")) continue;
+              try {
+                const d = JSON.parse(line.slice(6));
+                if (d.type === "content") {
+                  fullText += d.content;
+                  toolIndicator.style.display = "none";
+                  asstDiv.style.display = "block";
+                  asstDiv.innerHTML = marked.parse(fullText);
+                  log.scrollTop = log.scrollHeight;
+                }
+                if (d.type === "thinking") {
+                  toolIndicator.textContent = "正在思考...";
+                  toolIndicator.style.display = "";
+                }
+                if (d.type === "tool_status") {
+                  const toolNames = { read: "正在查阅书籍", search_book: "正在搜索", web_search: "正在联网搜索" };
+                  toolIndicator.textContent = (toolNames[d.tool] || d.tool) + "...";
+                  toolIndicator.style.display = "";
+                  log.scrollTop = log.scrollHeight;
+                }
+                if (d.type === "context_usage") {
+                  const pct = (d.ratio * 100).toFixed(1);
+                  document.getElementById("ctx-bar").style.width = `${pct}%`;
+                  document.getElementById("ctx-label").textContent = `上下文: ${pct}%`;
+                }
+              } catch (e) {}
+            }
+          }
+          after = pollData.next;
+
+          if (pollData.status === "done" || pollData.status === "error") break;
+        }
+      } catch (e) {
+        asstDiv.style.display = "block";
+        asstDiv.textContent = "Connection error: " + e.message;
+      }
+
+      toolIndicator.style.display = "none";
+      if (!asstDiv.style.display || asstDiv.style.display === "none") {
+        asstDiv.style.display = "block";
+        asstDiv.textContent = "(no response)";
+      }
+      log.scrollTop = log.scrollHeight;
+      updateMsgBadge();
+      refreshContextUsage();
+
+      state.chatSending = false;
+      input.disabled = false;
+      document.getElementById("send-btn").disabled = false;
+      input.focus();
+    }
+
+    // ---- Chat controls ----
+    document.getElementById("chat-new-btn").onclick = async () => {
+      if (!confirm("Start a new conversation? Current history will be cleared.")) return;
+      await fetch(`api/books/${encodeURIComponent(state.book)}/chat`, { method: "DELETE" });
+      document.getElementById("chat-log").innerHTML = "";
+      updateMsgBadge();
+      refreshContextUsage();
+    };
+
+    document.getElementById("chat-rewind-btn").onclick = async () => {
+      const log = document.getElementById("chat-log");
+      const msgs = log.querySelectorAll(".msg");
+      if (msgs.length < 2) return;
+      // Remove last two messages (user + assistant)
+      msgs[msgs.length - 1].remove();
+      msgs[msgs.length - 2].remove();
+      await fetch(`api/books/${encodeURIComponent(state.book)}/chat/last`, { method: "DELETE" });
+      updateMsgBadge();
+      refreshContextUsage();
+    };
+
+    document.getElementById("chat-mem-btn").onclick = async () => {
+      const panel = document.getElementById("memory-panel");
+      const list = document.getElementById("memory-list");
+      list.innerHTML = "<div style='color:var(--muted);padding:12px'>Loading...</div>";
+      panel.classList.add("open");
+
+      try {
+        const data = await api(`api/books/${encodeURIComponent(state.book)}/memories`);
+        list.innerHTML = "";
+        if (!data.memories || !data.memories.length) {
+          list.innerHTML = "<div style='color:var(--muted);padding:12px'>No memories stored yet.</div>";
+          return;
+        }
+        data.memories.forEach(m => {
+          const el = document.createElement("div");
+          el.className = "mem-entry";
+          el.textContent = m.content || m.memory || JSON.stringify(m);
+          list.appendChild(el);
+        });
+      } catch (e) {
+        list.innerHTML = `<div style='color:var(--clay);padding:12px'>Error: ${e.message}</div>`;
+      }
+    };
+
+    document.getElementById("mem-close-btn").onclick = () => {
+      document.getElementById("memory-panel").classList.remove("open");
+    };
+
+    // ---- Session history ----
+    document.getElementById("chat-sessions-btn").onclick = async () => {
+      const panel = document.getElementById("session-panel");
+      const list = document.getElementById("session-list");
+      list.innerHTML = "<div style='color:var(--muted);padding:12px'>Loading...</div>";
+      panel.classList.add("open");
+      try {
+        const data = await api(`api/books/${encodeURIComponent(state.book)}/chat/sessions`);
+        list.innerHTML = "";
+        if (data.current_messages > 0) {
+          const curEl = document.createElement("div");
+          curEl.className = "session-entry";
+          curEl.style.borderColor = "var(--mineral-light)";
+          curEl.innerHTML = `<div class="session-info"><div class="session-preview" style="color:var(--mineral);font-weight:500">Current session (${data.current_messages} messages)</div><div class="session-meta">Active now</div></div>`;
+          list.appendChild(curEl);
+        }
+        if (!data.sessions || !data.sessions.length) {
+          if (data.current_messages === 0) list.innerHTML = "<div style='color:var(--muted);padding:12px'>No sessions yet.</div>";
+          return;
+        }
+        data.sessions.forEach(s => {
+          const el = document.createElement("div");
+          el.className = "session-entry";
+          const date = s.created_at ? new Date(s.created_at).toLocaleString("zh-CN", {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}) : "";
+          el.innerHTML = `<div class="session-info"><div class="session-preview">${s.preview || "(no preview)"}</div><div class="session-meta">${date} &middot; ${s.message_count || 0} messages</div></div><button class="session-delete" title="Delete session">&times;</button>`;
+          el.querySelector(".session-info").onclick = async (e) => {
+            e.stopPropagation();
+            await api(`api/books/${encodeURIComponent(state.book)}/chat/sessions/${s.id}`);
+            panel.classList.remove("open");
+            loadChatHistory();
+            refreshContextUsage();
+          };
+          el.querySelector(".session-delete").onclick = async (e) => {
+            e.stopPropagation();
+            await fetch(`api/books/${encodeURIComponent(state.book)}/chat/sessions/${s.id}`, { method: "DELETE" });
+            el.remove();
+          };
+          list.appendChild(el);
+        });
+      } catch (e) {
+        list.innerHTML = `<div style='color:var(--clay);padding:12px'>Error: ${e.message}</div>`;
+      }
+    };
+    document.getElementById("session-close-btn").onclick = () => {
+      document.getElementById("session-panel").classList.remove("open");
+    };
+
+    // ---- Floating Selection Toolbar ----
+    function showSelectionToolbar() {
+      const sel = getSelection(); const text = sel.toString().trim();
+      if (!text || !document.getElementById("book-content").contains(sel.anchorNode)) { hideSelectionToolbar(); return; }
+      const range = sel.getRangeAt(0); const rect = range.getBoundingClientRect();
+      const toolbar = document.getElementById("selection-toolbar"); toolbar.style.display = "block";
+      const tbRect = toolbar.getBoundingClientRect();
+      let left = Math.max(8, Math.min(rect.left + rect.width / 2 - tbRect.width / 2, window.innerWidth - tbRect.width - 8));
+      let top = rect.top - tbRect.height - 12;
+      if (top < 8) top = rect.bottom + 10;
+      toolbar.style.left = `${left}px`; toolbar.style.top = `${top}px`;
+      state.quote = text;
+    }
+    function hideSelectionToolbar() { document.getElementById("selection-toolbar").style.display = "none"; }
+
+    document.getElementById("book-content").addEventListener("mouseup", () => {
+      setTimeout(() => { const sel = getSelection(); if (sel.toString().trim()) { state.quote = sel.toString().trim(); showSelectionToolbar(); } else hideSelectionToolbar(); }, 10);
+    });
+    document.addEventListener("mousedown", (e) => {
+      if (!document.getElementById("selection-toolbar").contains(e.target) && !document.getElementById("book-content").contains(e.target)) hideSelectionToolbar();
+    });
+
+    // ---- Highlight action ----
+    document.getElementById("sel-highlight-btn").onclick = async () => {
+      const t = state.quote || getSelection().toString().trim();
+      if (!t) return;
+      const existing = state.chapterHighlights.find(h => h.text === t && !h.note);
+      if (existing) {
+        await fetch(`api/books/${encodeURIComponent(state.book)}/highlights/${existing.id}`, { method: "DELETE" });
+      } else {
+        await fetch(`api/books/${encodeURIComponent(state.book)}/highlights`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: crypto.randomUUID(), book_name: state.book, chapter_index: state.chapter, text: t, start_offset: 0, end_offset: t.length, color: "#ebc9b7", note: "", created_at: new Date().toISOString() })
+        });
+      }
+      hideSelectionToolbar(); getSelection().removeAllRanges(); openChapter(state.chapter);
+    };
+
+    // ---- Note action (open slide-up panel) ----
+    document.getElementById("sel-note-btn").onclick = () => {
+      const t = state.quote || getSelection().toString().trim();
+      if (!t) return;
+      state.pendingNoteText = t;
+      document.getElementById("note-panel-quote").textContent = t;
+      document.getElementById("note-panel-textarea").value = "";
+      const panel = document.getElementById("note-input-panel");
+      panel.classList.add("open");
+      document.getElementById("note-panel-textarea").focus();
+      hideSelectionToolbar();
+    };
+
+    document.getElementById("note-cancel-btn").onclick = () => closeNotePanel();
+    document.getElementById("note-save-btn").onclick = async () => {
+      const note = document.getElementById("note-panel-textarea").value.trim();
+      const t = state.pendingNoteText;
+      if (!t) { closeNotePanel(); return; }
+      await fetch(`api/books/${encodeURIComponent(state.book)}/highlights`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: crypto.randomUUID(), book_name: state.book, chapter_index: state.chapter, text: t, start_offset: 0, end_offset: t.length, color: "#ebc9b7", note, created_at: new Date().toISOString() })
+      });
+      closeNotePanel(); getSelection().removeAllRanges(); openChapter(state.chapter);
+    };
+
+    function closeNotePanel() {
+      document.getElementById("note-input-panel").classList.remove("open");
+      state.pendingNoteText = "";
+    }
+
+    // ---- Global Ctrl+L ----
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "l" && e.ctrlKey) {
+        e.preventDefault();
+        const sel = getSelection();
+        const quote = sel.toString().trim() || state.quote;
+        if (quote) { state.quote = quote; updateChatInputQuote(); document.getElementById("chat-input").focus(); hideSelectionToolbar(); }
+      }
+    });
+
+    // ---- Sidebar toggle ----
+    function updateSidebarState() {
+      const rv = document.getElementById("reader-view");
+      const fb = document.getElementById("sidebar-toggle-floating");
+      const tb = document.getElementById("toggle-sidebar-btn");
+      if (state.sidebar) { rv.classList.remove("sidebar-hidden"); rv.style.gridTemplateColumns = ""; fb.style.display = "none"; tb.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="14" height="14" rx="2"/><line x1="5.5" y1="1" x2="5.5" y2="15"/></svg> Hide`; }
+      else { rv.classList.add("sidebar-hidden"); rv.style.gridTemplateColumns = ""; fb.style.display = "flex"; tb.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="1" width="14" height="14" rx="2"/><line x1="5.5" y1="1" x2="5.5" y2="15"/></svg> Show`; }
+    }
+    document.getElementById("toggle-sidebar-btn").onclick = () => { state.sidebar = !state.sidebar; updateSidebarState(); saveSettings(); };
+    document.getElementById("sidebar-toggle-floating").onclick = () => { state.sidebar = true; updateSidebarState(); };
+
+    // ---- Splitter ----
+    let dragging = false;
+    document.getElementById("splitter").onmousedown = (e) => { e.preventDefault(); dragging = true; };
+    window.onmouseup = () => dragging = false;
+    window.onmousemove = (e) => {
+      if (!dragging) return;
+      const rv = document.getElementById("reader-view");
+      const chatW = rv.clientWidth - e.clientX;
+      const clamped = Math.min(560, Math.max(280, chatW));
+      rv.style.gridTemplateColumns = `var(--sidebar-width) 1fr 6px ${clamped}px`;
+    };
+
+    // ---- Font controls ----
+    document.getElementById("font-size").oninput = e => { applySettings(); saveSettings(); };
+    document.getElementById("line-height").oninput = e => { applySettings(); saveSettings(); };
+
+    // ---- Back & Save ----
+    document.getElementById("back-btn").onclick = goShelf;
+    document.getElementById("save-note-btn").onclick = async () => {
+      await fetch(`api/books/${encodeURIComponent(state.book)}/notes/${state.chapter}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ book_name: state.book, chapter_index: state.chapter, content: document.getElementById("chapter-note").value, updated_at: new Date().toISOString() })
+      });
+    };
+
+    // ---- Send ----
+    document.getElementById("send-btn").onclick = sendChat;
+    document.getElementById("chat-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+    });
+
+    // ---- Routing ----
+    function route() {
+      const h = location.hash || "#shelf";
+      const shelf = document.getElementById("shelf-view"), reader = document.getElementById("reader-view");
+      if (h.startsWith("#reader")) { shelf.style.display = "none"; reader.style.display = "grid"; const u = new URL("http://x/" + h.slice(1)); loadReader(u.searchParams.get("book")); }
+      else { shelf.style.display = "flex"; reader.style.display = "none"; renderShelf(); }
+    }
+    window.addEventListener("hashchange", route); route(); loadSettings();
   </script>
 </body>
 </html>

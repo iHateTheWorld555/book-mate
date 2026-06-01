@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.background import BackgroundTasks
 from fastapi.responses import HTMLResponse, StreamingResponse
 
 from ai_chat import ChatEngine
@@ -44,6 +45,35 @@ def _load_json(path: Path, default: Any) -> Any:
 
 def _save_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _get_sessions_dir(book_name: str) -> Path:
+    d = _get_book_data_dir(book_name) / "sessions"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _archive_current_session(book_name: str) -> str | None:
+    """Archive current chat_history.json to sessions/ dir. Returns session_id or None."""
+    data_dir = _get_book_data_dir(book_name)
+    history = _load_json(data_dir / "chat_history.json", [])
+    user_msgs = [m for m in history if m.get("role") == "user"]
+    if not user_msgs:
+        return None
+    session_id = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + str(len(history))
+    sessions_dir = _get_sessions_dir(book_name)
+    _save_json(sessions_dir / f"{session_id}.json", history)
+    preview = ""
+    msg_count = 0
+    for m in history:
+        if m.get("role") == "user" and not preview:
+            preview = (m.get("content") or "")[:80]
+        if m.get("role") in ("user", "assistant"):
+            msg_count += 1
+    meta = _load_json(sessions_dir / "_index.json", [])
+    meta.append({"id": session_id, "created_at": datetime.now().isoformat(), "message_count": msg_count, "preview": preview})
+    _save_json(sessions_dir / "_index.json", meta)
+    return session_id
 
 
 def _get_total_chapters(book_name: str) -> int:
@@ -126,29 +156,80 @@ def read(book_name: str, chapter: int | None = None, chunk: int | None = None, q
     raise HTTPException(400, "必须指定 chapter、chunk 或 query")
 
 
+import threading
+
+_chat_tasks: dict[str, dict] = {}
+_chat_lock = threading.Lock()
+
+
 @app.post("/api/books/{book_name}/chat")
-async def chat(book_name: str, req: ChatRequest) -> StreamingResponse:
+async def chat(book_name: str, req: ChatRequest) -> dict:
     _book_dir_or_404(book_name)
-    engine = _get_chat_engine(book_name)
-
-    async def event_stream():
-        full_response = ""
-        async for chunk in engine.chat_stream(req.message, req.quote, req.quote_chapter):
-            yield chunk
-            if '"type": "content"' in chunk:
-                data = json.loads(chunk.removeprefix("data: ").strip())
-                full_response += data.get("content", "")
-        _save_json(_get_book_data_dir(book_name) / "chat_history.json", engine.get_history())
+    import uuid
+    import threading
+    task_id = uuid.uuid4().hex[:12]
+    _chat_tasks[task_id] = {
+        "book": book_name, "status": "pending", "events": [],
+        "message": req.message, "quote": req.quote, "quote_chapter": req.quote_chapter,
+        "chapter_context": req.chapter_context,
+    }
+    # Run in a separate thread with its own event loop
+    def _thread_run():
+        import asyncio
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
         try:
-            from memory_service import add_memory
+            loop.run_until_complete(_run_chat(task_id, book_name, req))
+        finally:
+            loop.close()
+    t = threading.Thread(target=_thread_run, daemon=True)
+    t.start()
+    return {"task_id": task_id}
 
-            add_memory(f"用户在读《{book_name}》时问：{req.message[:200]}")
-            if full_response:
-                add_memory(f"伴读助手关于《{book_name}》的回答摘要：{full_response[:300]}")
-        except Exception:
-            pass
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+async def _run_chat(task_id: str, book_name: str, req: ChatRequest) -> None:
+    engine = _get_chat_engine(book_name)
+    full_response = ""
+    try:
+        async for chunk in engine.chat_stream(req.message, req.quote, req.quote_chapter, req.chapter_context):
+            with _chat_lock:
+                _chat_tasks[task_id]["events"].append(chunk)
+                if '"type": "content"' in chunk:
+                    data = json.loads(chunk.removeprefix("data: ").strip())
+                    full_response += data.get("content", "")
+                _chat_tasks[task_id]["status"] = "streaming"
+        with _chat_lock:
+            _chat_tasks[task_id]["status"] = "done"
+        _save_json(_get_book_data_dir(book_name) / "chat_history.json", engine.get_history())
+        # Save memory in background
+        import asyncio as _aio
+        saved_response = full_response
+
+        async def _bg_memory():
+            try:
+                from memory_service import add_memory
+                add_memory(f"用户在读《{book_name}》时问：{req.message[:200]}")
+                if saved_response:
+                    add_memory(f"伴读助手关于《{book_name}》的回答摘要：{saved_response[:300]}")
+            except Exception:
+                pass
+        _aio.create_task(_bg_memory())
+    except Exception as exc:
+        with _chat_lock:
+            _chat_tasks[task_id]["status"] = "error"
+            _chat_tasks[task_id]["events"].append(f"data: {json.dumps({'type': 'content', 'content': f'Error: {exc}'}, ensure_ascii=False)}\n\n")
+
+
+@app.get("/api/books/{book_name}/chat/poll/{task_id}")
+def chat_poll(book_name: str, task_id: str, after: int = 0) -> dict:
+    with _chat_lock:
+        task = _chat_tasks.get(task_id)
+        if not task:
+            return {"status": "not_found"}
+        events = list(task["events"][after:])
+        status = task["status"]
+        next_idx = after + len(events)
+    return {"status": status, "events": events, "next": next_idx}
 
 
 @app.get("/api/books/{book_name}/chat/context")
@@ -157,11 +238,78 @@ def chat_context(book_name: str) -> dict:
     return {"ratio": engine.ctx.context_usage(), "tokens": engine.ctx.total_tokens(), "window": engine.ctx.context_window}
 
 
+@app.get("/api/books/{book_name}/chat/history")
+def chat_history(book_name: str) -> list[dict]:
+    return _load_json(_get_book_data_dir(book_name) / "chat_history.json", [])
+
+
+@app.get("/api/books/{book_name}/chat/sessions")
+def list_sessions(book_name: str) -> dict:
+    _book_dir_or_404(book_name)
+    sessions_dir = _get_sessions_dir(book_name)
+    meta = _load_json(sessions_dir / "_index.json", [])
+    meta.sort(key=lambda s: s.get("created_at", ""), reverse=True)
+    current_history = _load_json(_get_book_data_dir(book_name) / "chat_history.json", [])
+    current_msgs = len([m for m in current_history if m.get("role") in ("user", "assistant")])
+    return {"sessions": meta, "current_messages": current_msgs}
+
+
+@app.get("/api/books/{book_name}/chat/sessions/{session_id}")
+def load_session(book_name: str, session_id: str) -> dict:
+    _book_dir_or_404(book_name)
+    _archive_current_session(book_name)
+    session_file = _get_sessions_dir(book_name) / f"{session_id}.json"
+    if not session_file.exists():
+        raise HTTPException(404, "Session not found")
+    history = _load_json(session_file, [])
+    _save_json(_get_book_data_dir(book_name) / "chat_history.json", history)
+    _chat_engines.pop(book_name, None)
+    return {"ok": True}
+
+
+@app.delete("/api/books/{book_name}/chat/sessions/{session_id}")
+def delete_session(book_name: str, session_id: str) -> dict:
+    _book_dir_or_404(book_name)
+    session_file = _get_sessions_dir(book_name) / f"{session_id}.json"
+    if session_file.exists():
+        session_file.unlink()
+    sessions_dir = _get_sessions_dir(book_name)
+    meta = _load_json(sessions_dir / "_index.json", [])
+    meta = [s for s in meta if s.get("id") != session_id]
+    _save_json(sessions_dir / "_index.json", meta)
+    return {"ok": True}
+
+
 @app.delete("/api/books/{book_name}/chat")
 def clear_chat(book_name: str) -> dict:
+    _archive_current_session(book_name)
     _chat_engines.pop(book_name, None)
     _save_json(_get_book_data_dir(book_name) / "chat_history.json", [])
     return {"ok": True}
+
+
+@app.delete("/api/books/{book_name}/chat/last")
+def rewind_chat(book_name: str) -> dict:
+    engine = _get_chat_engine(book_name)
+    msgs = engine.ctx.messages
+    # Remove last assistant message
+    while msgs and msgs[-1].get("role") == "assistant":
+        msgs.pop()
+    # Remove last user message (and any tool messages before it)
+    while msgs and msgs[-1].get("role") in ("user", "tool"):
+        msgs.pop()
+    _save_json(_get_book_data_dir(book_name) / "chat_history.json", engine.get_history())
+    return {"ok": True}
+
+
+@app.get("/api/books/{book_name}/memories")
+def get_memories(book_name: str) -> dict:
+    try:
+        from memory_service import search_memory
+        results = search_memory(f"reading {book_name}", limit=20)
+        return {"memories": results}
+    except Exception as exc:
+        return {"memories": [], "error": str(exc)}
 
 
 @app.get("/api/books/{book_name}/stats")
@@ -218,6 +366,18 @@ def del_highlight(book_name: str, highlight_id: str) -> dict:
     return {"ok": True}
 
 
+@app.put("/api/books/{book_name}/highlights/{highlight_id}")
+def update_highlight(book_name: str, highlight_id: str, body: dict) -> dict:
+    arr = _load_json(_get_book_data_dir(book_name) / "highlights.json", [])
+    for x in arr:
+        if x.get("id") == highlight_id:
+            if "note" in body:
+                x["note"] = body["note"]
+            _save_json(_get_book_data_dir(book_name) / "highlights.json", arr)
+            return {"ok": True}
+    raise HTTPException(404, "Highlight not found")
+
+
 @app.get("/api/books/{book_name}/notes/{chapter_index}")
 def get_note(book_name: str, chapter_index: int) -> dict:
     notes = _load_json(_get_book_data_dir(book_name) / "chapter_notes.json", {})
@@ -240,4 +400,4 @@ def index() -> str:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("server:app", host=config.server.get("host", "0.0.0.0"), port=config.server.get("port", 8787), reload=True)
+    uvicorn.run("server:app", host=config.server.get("host", "0.0.0.0"), port=config.server.get("port", 8787), reload=False)

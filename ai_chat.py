@@ -161,10 +161,12 @@ class ChatEngine:
             return {"results": web_search(args.get("query", ""))}
         return {"error": f"未知工具 {name}"}
 
-    async def chat_stream(self, message: str, quote: str | None = None, quote_chapter: str | None = None) -> AsyncIterator[str]:
+    async def chat_stream(self, message: str, quote: str | None = None, quote_chapter: str | None = None, chapter_context: str | None = None) -> AsyncIterator[str]:
         user_content = message
+        if chapter_context:
+            user_content = f"[当前阅读位置: {chapter_context}]\n\n{message}"
         if quote:
-            user_content = f"> [{quote_chapter or '未知章节'}] \"{quote}\"\n\n{message}"
+            user_content = f"> [{quote_chapter or '未知章节'}] \"{quote}\"\n\n{user_content}"
         self.ctx.add_message({"role": "user", "content": user_content, "timestamp": datetime.now().isoformat()})
 
         for _ in range(5):
@@ -178,7 +180,6 @@ class ChatEngine:
                 temperature=config.ai.get("temperature", 0.7),
                 max_tokens=config.ai.get("max_output_tokens", 8192),
                 stream=True,
-                stream_options={"include_usage": True},
             )
 
             # 收集流式响应
@@ -190,6 +191,11 @@ class ChatEngine:
                 delta = chunk.choices[0].delta if chunk.choices else None
                 if delta is None:
                     continue
+
+                # 推理内容（如 GLM-5.1 的 reasoning_content）：推送但不计入 content_parts
+                rc = getattr(delta, "reasoning_content", None)
+                if rc:
+                    yield "data: " + json.dumps({"type": "thinking", "content": rc}, ensure_ascii=False) + "\n\n"
 
                 # 文本内容：逐 token 推送给前端
                 if delta.content:
@@ -218,7 +224,7 @@ class ChatEngine:
                 full_content = "".join(content_parts) or None
                 tc_list = [
                     {"id": v["id"], "type": "function", "function": {"name": v["name"], "arguments": v["arguments"]}}
-                    for v in sorted(tool_calls_map.items())
+                    for _, v in sorted(tool_calls_map.items())
                 ]
                 self.ctx.add_message({"role": "assistant", "content": full_content, "tool_calls": tc_list})
 
