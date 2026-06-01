@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 books/
 docs/
+config.yaml
 .omc/
 .claude/
 node_modules/
