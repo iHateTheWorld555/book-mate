@@ -495,7 +495,11 @@
         const b = document.createElement("button"); b.textContent = ch.title; b.className = `level-${ch.level}`;
         b.onclick = () => openChapter(ch.index); tree.appendChild(b);
       });
-      openChapter(0);
+      // Resume from last read position
+      try {
+        const prog = await api(`api/books/${encodeURIComponent(book)}/progress`);
+        openChapter(prog.chapter || 0);
+      } catch (e) { openChapter(0); }
       loadChatHistory();
       refreshContextUsage();
     }

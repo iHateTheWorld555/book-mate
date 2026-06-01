@@ -323,6 +323,12 @@ def update_stats(book_name: str, stats: ReadingStats) -> dict:
     return {"ok": True}
 
 
+@app.get("/api/books/{book_name}/progress")
+def get_progress(book_name: str) -> dict:
+    stats = _load_json(_get_book_data_dir(book_name) / "reading_stats.json", {})
+    return {"chapter": stats.get("current_chapter", 0), "chunk": stats.get("current_chunk", 0)}
+
+
 @app.post("/api/books/{book_name}/progress")
 def update_progress(book_name: str, chapter_index: int, chunk_index: int = 0) -> dict:
     now = datetime.now()
