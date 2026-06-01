@@ -169,7 +169,7 @@ class ChatEngine:
             user_content = f"> [{quote_chapter or '未知章节'}] \"{quote}\"\n\n{user_content}"
         self.ctx.add_message({"role": "user", "content": user_content, "timestamp": datetime.now().isoformat()})
 
-        for _ in range(5):
+        for round_idx in range(10):
             messages = [{"role": "system", "content": self._build_system_prompt()}] + self.ctx.get_messages()
 
             # 用流式请求：工具调用需要完整收集，文本响应逐 token 推送
@@ -245,4 +245,11 @@ class ChatEngine:
             yield "data: " + json.dumps({"type": "context_usage", "ratio": self.ctx.context_usage()}) + "\n\n"
             return
 
-        yield "data: " + json.dumps({"type": "content", "content": "工具调用轮次过多，请重试。"}, ensure_ascii=False) + "\n\n"
+        # 达到轮次上限，返回已有内容
+        full_content = "".join(content_parts)
+        if full_content:
+            self.ctx.add_message({"role": "assistant", "content": full_content, "timestamp": datetime.now().isoformat()})
+        else:
+            full_content = "（工具调用较多，已达到轮次上限。请继续提问，我会基于已获取的信息回答。）"
+            self.ctx.add_message({"role": "assistant", "content": full_content, "timestamp": datetime.now().isoformat()})
+            yield "data: " + json.dumps({"type": "content", "content": full_content}, ensure_ascii=False) + "\n\n"
